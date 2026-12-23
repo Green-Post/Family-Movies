@@ -210,20 +210,22 @@ function App() {
   }
 
   const filtered = useMemo(() => {
-    const base = collection.filter(m =>
-      (filterStatus === 'all' || m.watch_status === filterStatus) &&
-      (filterType === 'all' || m.content_type === filterType)
-    )
-    return base.sort((a, b) => {
-      const aWatched = a.watch_status === 'watched'
-      const bWatched = b.watch_status === 'watched'
-      if (aWatched && !bWatched) return -1
-      if (!aWatched && bWatched) return 1
-      const aDate = aWatched ? a.watched_at : a.added_at
-      const bDate = bWatched ? b.watched_at : b.added_at
-      return new Date(bDate || 0) - new Date(aDate || 0)
-    })
-  }, [collection, filterStatus, filterType])
+  const base = collection.filter(m =>
+    (filterStatus === 'all' || m.watch_status === filterStatus) &&
+    (filterType === 'all' || m.content_type === filterType)
+  )
+  return base.sort((a, b) => {
+    const aWatched = a.watch_status === 'watched'
+    const bWatched = b.watch_status === 'watched'
+    // Сначала непросмотренные, потом просмотренные
+    if (aWatched && !bWatched) return 1
+    if (!aWatched && bWatched) return -1
+    // Внутри каждой группы — по дате (новые сверху)
+    const aDate = aWatched ? a.watched_at : a.added_at
+    const bDate = bWatched ? b.watched_at : b.added_at
+    return new Date(bDate || 0) - new Date(aDate || 0)
+  })
+}, [collection, filterStatus, filterType])
 
   const formatDate = (d) => {
     if (!d) return '—'
