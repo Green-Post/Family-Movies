@@ -115,7 +115,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [collection, setCollection] = useState([])
-  const [filterStatus, setFilterStatus] = useState('all')
+  const [filterStatus, setFilterStatus] = useState('want_to_watch')
   const [filterType, setFilterType] = useState('all')
   const [selected, setSelected] = useState(null)
   const [searchMovieDetails, setSearchMovieDetails] = useState(null)
