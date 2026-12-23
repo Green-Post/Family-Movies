@@ -635,27 +635,28 @@ function MovieDetail({ movie, recommendersList, onClose, onSave, onDelete }) {
           </select>
 
           <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Ваша оценка</h4>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
-            {[1,2,3,4,5,6,7,8,9,10].map(n => (
-              <button key={n} onClick={() => setRating(n)}
-                style={{
-                  width: '36px', height: '36px', borderRadius: '8px', border: 'none', cursor: 'pointer',
-                  fontWeight: '700', fontSize: '14px',
-                  background: rating === n ? 'linear-gradient(135deg, #10b981, #059669)' : '#f1f5f9',
-                  color: rating === n ? 'white' : '#475569',
-                  transition: 'all 0.15s'
-                }}>
-                {n}
-              </button>
-            ))}
-            {rating > 0 && (
-              <button onClick={() => setRating(0)}
-                style={{ padding: '0 12px', height: '36px', borderRadius: '8px', border: 'none', cursor: 'pointer',
-                  background: '#fee2e2', color: '#dc2626', fontWeight: '600', fontSize: '12px' }}>
-                ✕
-              </button>
-            )}
-          </div>
+          <<div style={{ display: 'flex', gap: 'clamp(2px, 0.8vw, 6px)', marginBottom: '16px', flexWrap: 'nowrap' }}>
+  {[1,2,3,4,5,6,7,8,9,10].map(n => (
+    <button key={n} onClick={() => setRating(n)}
+      style={{
+        width: 'clamp(26px, 7.5vw, 36px)', height: 'clamp(26px, 7.5vw, 36px)',
+        borderRadius: '6px', border: 'none', cursor: 'pointer',
+        fontWeight: '700', fontSize: 'clamp(11px, 3vw, 14px)',
+        background: rating === n ? 'linear-gradient(135deg, #10b981, #059669)' : '#f1f5f9',
+        color: rating === n ? 'white' : '#475569',
+        transition: 'all 0.15s', padding: 0, flexShrink: 0
+      }}>
+      {n}
+    </button>
+  ))}
+  {rating > 0 && (
+    <button onClick={() => setRating(0)}
+      style={{ padding: '0 6px', height: 'clamp(26px, 7.5vw, 36px)', borderRadius: '6px', border: 'none', cursor: 'pointer',
+        background: '#fee2e2', color: '#dc2626', fontWeight: '600', fontSize: '11px', flexShrink: 0 }}>
+      ✕
+    </button>
+  )}
+</div>
 
           <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '0 0 8px 0' }}>Комментарий</h4>
           <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Что запомнилось..." rows="3" style={inputStyle} />
