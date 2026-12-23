@@ -46,11 +46,9 @@ const inputStyle = {
   fontFamily: 'Inter, system-ui', width: '100%', boxSizing: 'border-box',
 }
 
-// Определяет тип фильма по типу API и жанрам
 const detectContentType = (apiType, genres) => {
   const genreText = (genres || []).join(' ').toLowerCase()
   const isAnimation = genreText.includes('мультфильм') || genreText.includes('animation')
-
   if (apiType === 'TV_SERIES') return 'tvSeries'
   if (apiType === 'ANIMATED_SERIES') return 'animation'
   if (apiType === 'ANIMATION') return 'animation'
@@ -72,6 +70,18 @@ function App() {
   const [selected, setSelected] = useState(null)
   const [searchMovieDetails, setSearchMovieDetails] = useState(null)
   const [manualForm, setManualForm] = useState(null)
+
+  // Пользователь с нормализацией старых значений
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem('fm_user') || 'Гриша'
+    if (saved === 'Я') return 'Гриша'
+    if (saved === 'Жена') return 'Аня'
+    return saved
+  })
+  const [customName, setCustomName] = useState('')
+  const [showCustom, setShowCustom] = useState(false)
+
+  useEffect(() => { localStorage.setItem('fm_user', user) }, [user])
 
   const loadCollection = async () => {
     const { data, error } = await supabase
@@ -138,7 +148,7 @@ function App() {
         year: movie.year, poster_url: detail.posterUrl,
         overview: detail.description || 'Описание отсутствует',
         genres: detail.genres?.map(g => g.genre) || [],
-        added_by: 'Я',
+        added_by: user,
         rating_kinopoisk: detail.ratingKinopoisk, rating_imdb: detail.ratingImdb,
         runtime: detail.filmLength,
         countries: detail.countries?.map(c => c.country) || [],
@@ -165,7 +175,7 @@ function App() {
         poster_url: data.poster_url || '',
         overview: data.overview || 'Описание отсутствует',
         genres: data.genres ? data.genres.split(',').map(g => g.trim()).filter(Boolean) : [],
-        added_by: 'Я',
+        added_by: user,
         recommended_by: data.recommended_by || null,
         content_type: data.content_type || 'movie',
         watch_status: 'want_to_watch'
@@ -217,16 +227,55 @@ function App() {
 
   const formatDate = (d) => {
     if (!d) return '—'
-    const date = new Date(d)
-    return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    return new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  }
+
+  const onUserChange = (val) => {
+    if (val === 'custom') { setShowCustom(true) }
+    else { setShowCustom(false); setUser(val) }
   }
 
   return (
     <div style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%)', fontFamily: 'Inter, system-ui, sans-serif', padding: '24px 16px' }}>
       <div style={{ maxWidth: '640px', margin: '0 auto' }}>
-        <h1 style={{ textAlign: 'center', fontSize: '32px', fontWeight: '800', margin: '0 0 24px 0', color: '#1e293b', letterSpacing: '-0.5px' }}>
-          🎬 Семейный кинотрекер
+
+        {/* Адаптивный заголовок */}
+        <h1 style={{
+          textAlign: 'center',
+          fontSize: 'clamp(20px, 6vw, 32px)',
+          fontWeight: '800',
+          margin: '0 0 16px 0',
+          color: '#1e293b',
+          letterSpacing: '-0.5px',
+          lineHeight: '1.2',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          flexWrap: 'wrap'
+        }}>
+          <span style={{ fontSize: '0.9em' }}>🎬</span>
+          <span>Семейный кинотрекер</span>
         </h1>
+
+        {/* Переключатель пользователя */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', background: 'white', padding: '10px 14px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
+          <span style={{ fontSize: '14px', color: '#64748b', fontWeight: '600' }}>👤 Кто вы:</span>
+          <select value={user === 'Гриша' || user === 'Аня' ? user : 'custom'} onChange={(e) => onUserChange(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #e5e7eb', fontFamily: 'Inter, system-ui', fontSize: '14px', fontWeight: '600', color: '#1e293b' }}>
+            <option value="Гриша">Гриша</option>
+            <option value="Аня">Аня</option>
+            <option value="custom">Другой…</option>
+          </select>
+          {showCustom && (
+            <div style={{ display: 'flex', gap: '6px', flex: 1 }}>
+              <input type="text" value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="Имя"
+                style={{ ...inputStyle, padding: '8px 12px', fontSize: '14px' }} />
+              <button onClick={() => { if (customName.trim()) { setUser(customName.trim()); setShowCustom(false); setCustomName('') } }}
+                style={btnPrimary}>ОК</button>
+            </div>
+          )}
+        </div>
 
         <div style={{ display: 'flex', gap: '8px', marginBottom: '24px', background: 'white', padding: '6px', borderRadius: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
           {[
@@ -324,7 +373,7 @@ function App() {
                         {movie.rating && <span style={{ color: '#10b981', fontWeight: '700', fontSize: '14px' }}>⭐ {movie.rating}/10</span>}
                       </div>
                       <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: '#94a3b8' }}>
-                        📅 Добавлен: {formatDate(movie.added_at)}
+                        📅 Добавлен: {formatDate(movie.added_at)} • 👤 {movie.added_by}
                         {movie.watch_status === 'watched' && movie.watched_at && ` • 👁 Посмотрен: ${formatDate(movie.watched_at)}`}
                       </p>
                     </div>
@@ -377,17 +426,14 @@ function App() {
           <div onClick={() => setManualForm(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
             <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: '20px', maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
               <h2 style={{ margin: '0 0 20px 0', fontSize: '22px', fontWeight: '800', color: '#1e293b' }}>➕ Добавить фильм вручную</h2>
-              
               <label style={{ display: 'block', marginBottom: '12px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Название *</span>
                 <input type="text" value={manualForm.title} onChange={(e) => setManualForm({...manualForm, title: e.target.value})} style={inputStyle} placeholder="Например: Мой фильм" />
               </label>
-
               <label style={{ display: 'block', marginBottom: '12px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Оригинальное название</span>
                 <input type="text" value={manualForm.original_title} onChange={(e) => setManualForm({...manualForm, original_title: e.target.value})} style={inputStyle} />
               </label>
-
               <div style={{ display: 'flex', gap: '10px', marginBottom: '12px' }}>
                 <label style={{ flex: 1 }}>
                   <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Год</span>
@@ -400,32 +446,24 @@ function App() {
                   </select>
                 </label>
               </div>
-
               <label style={{ display: 'block', marginBottom: '12px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>URL постера</span>
                 <input type="text" value={manualForm.poster_url} onChange={(e) => setManualForm({...manualForm, poster_url: e.target.value})} style={inputStyle} placeholder="https://..." />
               </label>
-
               <label style={{ display: 'block', marginBottom: '12px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Жанры (через запятую)</span>
                 <input type="text" value={manualForm.genres} onChange={(e) => setManualForm({...manualForm, genres: e.target.value})} style={inputStyle} placeholder="драма, комедия" />
               </label>
-
               <label style={{ display: 'block', marginBottom: '12px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Описание</span>
                 <textarea value={manualForm.overview} onChange={(e) => setManualForm({...manualForm, overview: e.target.value})} rows="3" style={inputStyle} placeholder="Краткое описание..." />
               </label>
-
               <label style={{ display: 'block', marginBottom: '20px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Кто рекомендовал</span>
-                <input type="text" value={manualForm.recommended_by} onChange={(e) => setManualForm({...manualForm, recommended_by: e.target.value})} style={inputStyle} placeholder="Например: Жена, Друг" />
+                <input type="text" value={manualForm.recommended_by} onChange={(e) => setManualForm({...manualForm, recommended_by: e.target.value})} style={inputStyle} placeholder="Например: Аня, Друг" />
               </label>
-
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button onClick={() => {
-                  if (!manualForm.title.trim()) { setMessage('Введите название'); return }
-                  addManualMovie(manualForm)
-                }} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '15px' }}>
+                <button onClick={() => { if (!manualForm.title.trim()) { setMessage('Введите название'); return } addManualMovie(manualForm) }} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '15px' }}>
                   💾 Добавить
                 </button>
                 <button onClick={() => setManualForm(null)} style={{ ...btnGhost, padding: '12px 20px' }}>Отмена</button>
@@ -447,8 +485,7 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
 
   const formatDate = (d) => {
     if (!d) return '—'
-    const date = new Date(d)
-    return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    return new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   }
 
   return (
@@ -470,6 +507,10 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
             <span>📅 Добавлен:</span>
             <strong style={{ color: '#1e293b' }}>{formatDate(movie.added_at)}</strong>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+            <span>👤 Добавил:</span>
+            <strong style={{ color: '#1e293b' }}>{movie.added_by}</strong>
           </div>
           {movie.watch_status === 'watched' && movie.watched_at && (
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -495,7 +536,7 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
           <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Что запомнилось..." rows="3" style={inputStyle} />
 
           <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Кто рекомендовал</h4>
-          <input type="text" value={recommendedBy} onChange={(e) => setRecommendedBy(e.target.value)} placeholder="Например: Жена, Друг" style={inputStyle} />
+          <input type="text" value={recommendedBy} onChange={(e) => setRecommendedBy(e.target.value)} placeholder="Например: Аня, Друг" style={inputStyle} />
 
           <label style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '20px 0', cursor: 'pointer' }}>
             <input type="checkbox" checked={fav} onChange={(e) => setFav(e.target.checked)} style={{ width: '18px', height: '18px' }} />
