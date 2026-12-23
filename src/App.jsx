@@ -58,6 +58,56 @@ const detectContentType = (apiType, genres) => {
   return 'movie'
 }
 
+// Поле "Кто рекомендовал" с выпадающим списком (вместо datalist)
+function RecommenderInput({ value, onChange, options, placeholder, onEnter }) {
+  const [open, setOpen] = useState(false)
+
+  const filtered = options.filter(o => o.toLowerCase().includes(value.toLowerCase()))
+  // Если после фильтрации остался только тот же вариант (или пусто) — показываем все
+  const list = (filtered.length === 0 || (filtered.length === 1 && filtered[0] === value)) ? options : filtered
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => { onChange(e.target.value); setOpen(true) }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 200)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && onEnter) onEnter() }}
+        placeholder={placeholder}
+        style={inputStyle}
+      />
+      {open && options.length > 0 && (
+        <div style={{
+          position: 'absolute', top: '100%', left: 0, right: 0, marginTop: '4px',
+          background: 'white', border: '1px solid #e5e7eb', borderRadius: '10px',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 20,
+          maxHeight: '180px', overflowY: 'auto'
+        }}>
+          {list.map(o => (
+            <div key={o}
+              onMouseDown={(e) => { e.preventDefault(); onChange(o); setOpen(false) }}
+              style={{
+                padding: '10px 14px', cursor: 'pointer', fontSize: '14px', color: '#1e293b',
+                background: o === value ? '#eff6ff' : 'white',
+                fontWeight: o === value ? '600' : '500',
+                borderBottom: '1px solid #f1f5f9'
+              }}>
+              {o}
+            </div>
+          ))}
+          {list.length === 0 && value.trim() && (
+            <div style={{ padding: '10px 14px', color: '#64748b', fontSize: '13px' }}>
+              Новое значение: <strong style={{ color: '#1e293b' }}>{value}</strong>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function App() {
   const [tab, setTab] = useState('search')
   const [query, setQuery] = useState('')
@@ -70,8 +120,9 @@ function App() {
   const [selected, setSelected] = useState(null)
   const [searchMovieDetails, setSearchMovieDetails] = useState(null)
   const [manualForm, setManualForm] = useState(null)
+  const [pendingMovie, setPendingMovie] = useState(null)
+  const [pendingRecommender, setPendingRecommender] = useState('')
 
-  // Пользователь с нормализацией старых значений
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('fm_user') || 'Гриша'
     if (saved === 'Я') return 'Гриша'
@@ -93,6 +144,15 @@ function App() {
   useEffect(() => { loadCollection() }, [])
 
   const addedIds = new Set(collection.map(m => m.kinopoisk_id))
+
+  const recommendersList = useMemo(() => {
+    const set = new Set()
+    collection.forEach(m => {
+      if (m.recommended_by) set.add(m.recommended_by)
+      if (m.added_by) set.add(m.added_by)
+    })
+    return Array.from(set).sort()
+  }, [collection])
 
   const searchMovies = async () => {
     if (!query) return
@@ -127,12 +187,19 @@ function App() {
     if (movie) { setSelected(movie); setMessage('') }
   }
 
-  const addToDatabase = async (movie, fromSearch = false) => {
+  const requestAdd = (movie, fromSearch = false) => {
     if (addedIds.has(movie.kinopoiskId)) {
       openExisting(movie.kinopoiskId)
       setSearchMovieDetails(null)
       return
     }
+    setPendingRecommender('')
+    setPendingMovie({ movie, fromSearch })
+  }
+
+  const confirmAdd = async (recommendedBy) => {
+    if (!pendingMovie) return
+    const { movie, fromSearch } = pendingMovie
     try {
       const detail = fromSearch && movie.detail
         ? movie.detail
@@ -149,6 +216,7 @@ function App() {
         overview: detail.description || 'Описание отсутствует',
         genres: detail.genres?.map(g => g.genre) || [],
         added_by: user,
+        recommended_by: recommendedBy || null,
         rating_kinopoisk: detail.ratingKinopoisk, rating_imdb: detail.ratingImdb,
         runtime: detail.filmLength,
         countries: detail.countries?.map(c => c.country) || [],
@@ -159,10 +227,11 @@ function App() {
         if (error.code === '23505') { setMessage('Уже в базе'); openExisting(movie.kinopoiskId) }
         else setMessage('Ошибка: ' + error.message)
       } else {
-        setMessage(`✅ Добавлено: ${movie.nameRu || movie.nameEn} (${TYPE_LABELS[contentType] || contentType})`)
+        setMessage(`✅ Добавлено: ${movie.nameRu || movie.nameEn}`)
         loadCollection()
       }
     } catch (e) { setMessage('Ошибка: ' + e.message) }
+    setPendingMovie(null)
     setSearchMovieDetails(null)
   }
 
@@ -197,6 +266,7 @@ function App() {
     setCollection(prev => prev.map(m => m.id === selected.id ? { ...m, ...changes } : m))
     setMessage('💾 Сохранено')
     setTimeout(() => setMessage(''), 1500)
+    setSelected(null)
   }
 
   const deleteMovie = async (movieId) => {
@@ -210,22 +280,20 @@ function App() {
   }
 
   const filtered = useMemo(() => {
-  const base = collection.filter(m =>
-    (filterStatus === 'all' || m.watch_status === filterStatus) &&
-    (filterType === 'all' || m.content_type === filterType)
-  )
-  return base.sort((a, b) => {
-    const aWatched = a.watch_status === 'watched'
-    const bWatched = b.watch_status === 'watched'
-    // Сначала непросмотренные, потом просмотренные
-    if (aWatched && !bWatched) return 1
-    if (!aWatched && bWatched) return -1
-    // Внутри каждой группы — по дате (новые сверху)
-    const aDate = aWatched ? a.watched_at : a.added_at
-    const bDate = bWatched ? b.watched_at : b.added_at
-    return new Date(bDate || 0) - new Date(aDate || 0)
-  })
-}, [collection, filterStatus, filterType])
+    const base = collection.filter(m =>
+      (filterStatus === 'all' || m.watch_status === filterStatus) &&
+      (filterType === 'all' || m.content_type === filterType)
+    )
+    return base.sort((a, b) => {
+      const aWatched = a.watch_status === 'watched'
+      const bWatched = b.watch_status === 'watched'
+      if (aWatched && !bWatched) return 1
+      if (!aWatched && bWatched) return -1
+      const aDate = aWatched ? a.watched_at : a.added_at
+      const bDate = bWatched ? b.watched_at : b.added_at
+      return new Date(bDate || 0) - new Date(aDate || 0)
+    })
+  }, [collection, filterStatus, filterType])
 
   const formatDate = (d) => {
     if (!d) return '—'
@@ -241,7 +309,6 @@ function App() {
     <div style={{ minHeight: '100vh', background: 'linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%)', fontFamily: 'Inter, system-ui, sans-serif', padding: '24px 16px' }}>
       <div style={{ maxWidth: '640px', margin: '0 auto' }}>
 
-        {/* Адаптивный заголовок */}
         <h1 style={{
           textAlign: 'center',
           fontSize: 'clamp(20px, 6vw, 32px)',
@@ -260,7 +327,6 @@ function App() {
           <span>Семейный кинотрекер</span>
         </h1>
 
-        {/* Переключатель пользователя */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', background: 'white', padding: '10px 14px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
           <span style={{ fontSize: '14px', color: '#64748b', fontWeight: '600' }}>👤 Кто вы:</span>
           <select value={user === 'Гриша' || user === 'Аня' ? user : 'custom'} onChange={(e) => onUserChange(e.target.value)}
@@ -332,7 +398,7 @@ function App() {
                       ) : (
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button onClick={() => openSearchMovieDetails(movie)} style={btnGhost}>Подробнее</button>
-                          <button onClick={() => addToDatabase(movie)} style={btnSuccess}>+ Добавить</button>
+                          <button onClick={() => requestAdd(movie)} style={btnSuccess}>+ Добавить</button>
                         </div>
                       )}
                     </div>
@@ -365,7 +431,7 @@ function App() {
                       style={{ width: '80px', height: '120px', objectFit: 'cover', borderRadius: '10px', cursor: 'pointer', flexShrink: 0 }} />
                     <div style={{ flex: 1 }}>
                       <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: '700', color: '#1e293b', cursor: 'pointer' }} onClick={() => setSelected(movie)}>
-                        {movie.is_favorite ? '❤️ ' : ''}{movie.title}
+                        {movie.title}
                       </h3>
                       <p style={{ margin: '0 0 8px 0', color: '#64748b', fontSize: '14px' }}>{movie.year} • {TYPE_LABELS[movie.content_type] || movie.content_type}</p>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -376,6 +442,7 @@ function App() {
                       </div>
                       <p style={{ margin: '6px 0 0 0', fontSize: '11px', color: '#94a3b8' }}>
                         📅 Добавлен: {formatDate(movie.added_at)} • 👤 {movie.added_by}
+                        {movie.recommended_by && ` • 💬 ${movie.recommended_by}`}
                         {movie.watch_status === 'watched' && movie.watched_at && ` • 👁 Посмотрен: ${formatDate(movie.watched_at)}`}
                       </p>
                     </div>
@@ -390,7 +457,7 @@ function App() {
           </>
         )}
 
-        {selected && <MovieDetail movie={selected} onClose={() => setSelected(null)} onSave={saveMovie} onDelete={() => deleteMovie(selected.id)} />}
+        {selected && <MovieDetail movie={selected} recommendersList={recommendersList} onClose={() => setSelected(null)} onSave={saveMovie} onDelete={() => deleteMovie(selected.id)} />}
 
         {searchMovieDetails && (
           <div onClick={() => setSearchMovieDetails(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
@@ -415,10 +482,34 @@ function App() {
                 </p>
               )}
               <div style={{ display: 'flex', gap: '10px' }}>
-                <button onClick={() => addToDatabase(searchMovieDetails, true)} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '16px' }}>
+                <button onClick={() => requestAdd(searchMovieDetails, true)} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '16px' }}>
                   + Добавить в базу
                 </button>
                 <button onClick={() => setSearchMovieDetails(null)} style={btnGhost}>Закрыть</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pendingMovie && (
+          <div onClick={() => setPendingMovie(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: '20px', maxWidth: '420px', width: '100%', padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+              <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '800', color: '#1e293b' }}>Кто порекомендовал?</h3>
+              <p style={{ margin: '0 0 16px 0', color: '#64748b', fontSize: '14px' }}>
+                {pendingMovie.movie.nameRu || pendingMovie.movie.nameEn}
+              </p>
+              <RecommenderInput
+                value={pendingRecommender}
+                onChange={setPendingRecommender}
+                options={recommendersList}
+                placeholder="Например: Телегин, Аня..."
+                onEnter={() => confirmAdd(pendingRecommender)}
+              />
+              <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
+                <button onClick={() => confirmAdd(pendingRecommender)} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '15px' }}>
+                  ✓ Добавить
+                </button>
+                <button onClick={() => setPendingMovie(null)} style={btnGhost}>Отмена</button>
               </div>
             </div>
           </div>
@@ -462,7 +553,12 @@ function App() {
               </label>
               <label style={{ display: 'block', marginBottom: '20px' }}>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', display: 'block', marginBottom: '4px' }}>Кто рекомендовал</span>
-                <input type="text" value={manualForm.recommended_by} onChange={(e) => setManualForm({...manualForm, recommended_by: e.target.value})} style={inputStyle} placeholder="Например: Аня, Друг" />
+                <RecommenderInput
+                  value={manualForm.recommended_by}
+                  onChange={(v) => setManualForm({...manualForm, recommended_by: v})}
+                  options={recommendersList}
+                  placeholder="Например: Аня, Друг"
+                />
               </label>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button onClick={() => { if (!manualForm.title.trim()) { setMessage('Введите название'); return } addManualMovie(manualForm) }} style={{ ...btnSuccess, flex: 1, padding: '12px', fontSize: '15px' }}>
@@ -478,11 +574,10 @@ function App() {
   )
 }
 
-function MovieDetail({ movie, onClose, onSave, onDelete }) {
-  const [rating, setRating] = useState(movie.rating || '')
+function MovieDetail({ movie, recommendersList, onClose, onSave, onDelete }) {
+  const [rating, setRating] = useState(movie.rating || 0)
   const [comment, setComment] = useState(movie.comment || '')
   const [status, setStatus] = useState(movie.watch_status)
-  const [fav, setFav] = useState(movie.is_favorite)
   const [recommendedBy, setRecommendedBy] = useState(movie.recommended_by || '')
 
   const formatDate = (d) => {
@@ -493,19 +588,21 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: '20px', maxWidth: '520px', width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+
         <div style={{ display: 'flex', gap: '16px', marginBottom: '20px' }}>
-          <img src={movie.poster_url} alt="" style={{ width: '110px', height: '165px', objectFit: 'cover', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }} />
-          <div>
+          <img src={movie.poster_url} alt="" style={{ width: '110px', height: '165px', objectFit: 'cover', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '800', color: '#1e293b' }}>{movie.title}</h2>
             <p style={{ margin: '0 0 6px 0', color: '#64748b', fontSize: '14px' }}>{movie.year} • {TYPE_LABELS[movie.content_type] || movie.content_type}</p>
-            {movie.rating_kinopoisk && <p style={{ margin: 0, color: '#f59e0b', fontWeight: '600', fontSize: '14px' }}>КП: {movie.rating_kinopoisk}{movie.rating_imdb ? ` • IMDb: ${movie.rating_imdb}` : ''}</p>}
-            {movie.runtime && <p style={{ margin: '6px 0 0 0', color: '#94a3b8', fontSize: '13px' }}>⏱ {movie.runtime} мин</p>}
+            {movie.rating_kinopoisk && <p style={{ margin: '0 0 6px 0', color: '#f59e0b', fontWeight: '600', fontSize: '14px' }}>КП: {movie.rating_kinopoisk}{movie.rating_imdb ? ` • IMDb: ${movie.rating_imdb}` : ''}</p>}
+            {movie.runtime && <p style={{ margin: '0 0 6px 0', color: '#94a3b8', fontSize: '13px' }}>⏱ {movie.runtime} мин</p>}
+            {movie.genres?.length > 0 && (
+              <p style={{ margin: 0, color: '#3b82f6', fontSize: '13px', fontWeight: '600' }}>{movie.genres.join(' • ')}</p>
+            )}
           </div>
         </div>
 
-        {movie.genres?.length > 0 && <p style={{ color: '#3b82f6', fontSize: '13px', fontWeight: '600', marginBottom: '16px' }}>{movie.genres.join(' • ')}</p>}
-
-        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '16px', fontSize: '13px', color: '#64748b' }}>
+        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', marginBottom: '20px', fontSize: '13px', color: '#64748b' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
             <span>📅 Добавлен:</span>
             <strong style={{ color: '#1e293b' }}>{formatDate(movie.added_at)}</strong>
@@ -514,6 +611,12 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
             <span>👤 Добавил:</span>
             <strong style={{ color: '#1e293b' }}>{movie.added_by}</strong>
           </div>
+          {movie.recommended_by && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <span>💬 Рекомендовал:</span>
+              <strong style={{ color: '#1e293b' }}>{movie.recommended_by}</strong>
+            </div>
+          )}
           {movie.watch_status === 'watched' && movie.watched_at && (
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>👁 Посмотрен:</span>
@@ -531,40 +634,52 @@ function MovieDetail({ movie, onClose, onSave, onDelete }) {
             {Object.keys(STATUS_LABELS).map(k => <option key={k} value={k}>{STATUS_LABELS[k]}</option>)}
           </select>
 
-          <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Ваша оценка (1–10)</h4>
-          <input type="number" min="1" max="10" value={rating} onChange={(e) => setRating(e.target.value)} placeholder="—" style={inputStyle} />
+          <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Ваша оценка</h4>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
+            {[1,2,3,4,5,6,7,8,9,10].map(n => (
+              <button key={n} onClick={() => setRating(n)}
+                style={{
+                  width: '36px', height: '36px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                  fontWeight: '700', fontSize: '14px',
+                  background: rating === n ? 'linear-gradient(135deg, #10b981, #059669)' : '#f1f5f9',
+                  color: rating === n ? 'white' : '#475569',
+                  transition: 'all 0.15s'
+                }}>
+                {n}
+              </button>
+            ))}
+            {rating > 0 && (
+              <button onClick={() => setRating(0)}
+                style={{ padding: '0 12px', height: '36px', borderRadius: '8px', border: 'none', cursor: 'pointer',
+                  background: '#fee2e2', color: '#dc2626', fontWeight: '600', fontSize: '12px' }}>
+                ✕
+              </button>
+            )}
+          </div>
 
-          <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Комментарий</h4>
+          <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '0 0 8px 0' }}>Комментарий</h4>
           <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Что запомнилось..." rows="3" style={inputStyle} />
 
           <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Кто рекомендовал</h4>
-          <input type="text" value={recommendedBy} onChange={(e) => setRecommendedBy(e.target.value)} placeholder="Например: Аня, Друг" style={inputStyle} />
+          <RecommenderInput
+            value={recommendedBy}
+            onChange={setRecommendedBy}
+            options={recommendersList}
+            placeholder="Например: Аня, Друг"
+          />
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '20px 0', cursor: 'pointer' }}>
-            <input type="checkbox" checked={fav} onChange={(e) => setFav(e.target.checked)} style={{ width: '18px', height: '18px' }} />
-            <span style={{ fontWeight: '600', color: '#1e293b' }}>❤️ В избранное</span>
-          </label>
-
-          <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
-            <button onClick={() => onSave({ 
-              rating: rating ? parseInt(rating) : null, 
-              comment, 
-              watch_status: status, 
-              is_favorite: fav, 
+          <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+            <button onClick={() => onSave({
+              rating: rating || null,
+              comment,
+              watch_status: status,
               recommended_by: recommendedBy || null,
-              watched_at: status === 'watched' ? (movie.watched_at || new Date().toISOString()) : movie.watched_at 
+              watched_at: status === 'watched' ? (movie.watched_at || new Date().toISOString()) : movie.watched_at
             })} style={{ ...btnPrimary, flex: 1 }}>
               💾 Сохранить
             </button>
             <button onClick={onDelete} style={{ ...btnDanger, width: 'auto', padding: '12px 18px' }}>🗑</button>
           </div>
-          <button onClick={onClose}
-            style={{ marginTop: '10px', width: '100%', padding: '14px', 
-              background: 'white', color: '#2563eb', 
-              border: '2px solid #2563eb', borderRadius: '12px', 
-              cursor: 'pointer', fontWeight: '600', fontSize: '15px' }}>
-            Закрыть
-          </button>
         </div>
       </div>
     </div>
