@@ -635,7 +635,7 @@ function MovieDetail({ movie, recommendersList, onClose, onSave, onDelete }) {
           </select>
 
           <h4 style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', margin: '16px 0 8px 0' }}>Ваша оценка</h4>
-          <<div style={{ display: 'flex', gap: 'clamp(2px, 0.8vw, 6px)', marginBottom: '16px', flexWrap: 'nowrap' }}>
+          <div style={{ display: 'flex', gap: 'clamp(2px, 0.8vw, 6px)', marginBottom: '16px', flexWrap: 'nowrap' }}>
   {[1,2,3,4,5,6,7,8,9,10].map(n => (
     <button key={n} onClick={() => setRating(n)}
       style={{
